@@ -59,6 +59,64 @@ on the [ARM9](https://www.copetti.org/writings/consoles/nintendo-ds/).
 The BlocksDS keyboard example left 3.91 MiB of heap capacity in DeSmuME.
 Peak memory use and generation speed still need testing on a physical DS.
 
+### INT4 Transformer literature review
+
+**Start near 3.6 million weights.** With one 16-bit scale per 64 weights,
+4 million INT4 weights take 2,125,000 bytes, already over the 2 MiB budget.
+
+#### Evidence at this scale
+
+[TinyStories](https://arxiv.org/abs/2305.07759) showed that models under
+10 million parameters can generate coherent stories after training on
+synthetic children's stories. The [Bytes per Token model card](https://huggingface.co/alikup-ai/bytes-per-token)
+reports a 3.4M-parameter decoder running on an ESP32-S3 with group-wise INT4
+quantization-aware training and shared input/output embeddings. It continues
+stories but struggles with questions and instructions. Its [implementation](https://github.com/alikup-ai/bytes-per-token)
+uses ESP32-specific vector instructions and flash storage, so DS throughput
+and conversational quality remain open questions.
+
+#### Techniques to test on the ARM9
+
+- **Quantization.** Start with simple rounding per group. Compare it with
+  [GPTQ](https://arxiv.org/abs/2210.17323), which uses calibration examples
+  to compensate for weight rounding after training. If quality drops, try
+  [quantization-aware training](https://arxiv.org/abs/2305.17888) by simulating
+  the target rounding and clipping during fine-tuning. Both papers evaluated
+  much larger models, so compare the methods on the same small checkpoint.
+- **Integer inference.** Pack two signed weights per byte. Unpack them inside
+  the dot product, multiply by INT8 activations and accumulate each group in
+  INT32. [Rescale](https://arxiv.org/abs/1712.05877) group sums to a common
+  fixed-point scale before adding them. [I-BERT](https://arxiv.org/abs/2101.01321)
+  provides integer approximations for GELU, softmax and layer normalization
+  tested on RoBERTa. Check rounding and overflow against a desktop reference.
+- **Memory reuse.** [Tie the token embedding and output matrices](https://arxiv.org/abs/1608.05859)
+  to store one copy. With [grouped-query attention](https://arxiv.org/abs/2305.13245),
+  several query heads share each key/value head, reducing cache storage.
+
+#### Worked example for the DS
+
+An illustrative dense decoder uses 8 layers, width 192, feed-forward width
+768, 6 query heads, 2 key/value heads and 32 values per head. It has 2,048
+tokens in its vocabulary and 256 learned position embeddings.
+
+| Component | Calculation | Storage |
+|---|---|---:|
+| INT4 matrices and embeddings | 3,588,096 weights × ½ byte | 1,752 KiB |
+| Fixed-point scales | 56,064 groups × 2 bytes | 109.5 KiB |
+| Remaining weight budget | Biases, normalization, headers and padding | 186.5 KiB |
+| INT8 key/value cache | 2 × 8 layers × 256 tokens × 2 heads × 32 bytes | 256 KiB |
+
+The same cache with six key/value heads would need 768 KiB. Both estimates
+exclude cache scales. The proposed layout still needs an exported size check.
+
+#### Validation
+
+Compare held-out bits per byte and responses to fixed dialogue prompts against
+the floating-point model. Test groups of 32 and 64 weights. Measure packed
+size, peak RAM, time to first token and tokens per second at short and full
+context on a DS or DS Lite. Compare INT4 and INT8 dot products at the same
+matrix dimensions to measure the cost of unpacking on the ARM9.
+
 ## ChatGPA
 TODO
 
