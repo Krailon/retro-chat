@@ -1,0 +1,5 @@
+/.tools/
+build/
+*.nds
+*.dsv
+*.ds[0-9]
