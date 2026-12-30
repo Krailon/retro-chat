@@ -1,0 +1,29 @@
+[project]
+name = "chat-nds-training"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = ["numpy>=2.2,<3", "tokenizers>=0.22,<0.23"]
+
+[project.optional-dependencies]
+cpu = ["torch==2.10.0"]
+cuda = ["torch==2.10.0"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+conflicts = [[{extra = "cpu"}, {extra = "cuda"}]]
+
+[tool.uv.sources]
+torch = [
+    {index = "torch-cpu", extra = "cpu"},
+    {index = "torch-cuda", extra = "cuda"},
+]
+
+[[tool.uv.index]]
+name = "torch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "torch-cuda"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

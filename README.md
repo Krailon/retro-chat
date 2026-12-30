@@ -18,6 +18,24 @@ Similar to GPT-2.
 - DeSmuME CLI with headless emulation
 - GDB 17.1 with ARM9 and ARM7 debugging
 
+### Training pipeline
+
+The [Python training tools](chat-nds/README.md#training-on-the-host) use
+PyTorch, Hugging Face Tokenizers and NumPy in a project-local uv environment.
+To check the pipeline on a small synthetic fixture without downloading stories,
+run these commands from the repository root.
+
+```bash
+cd chat-nds/training
+./setup.sh cpu  # or ./setup.sh cuda
+.venv/bin/python -m unittest -v
+```
+
+Train a floating-point baseline first, then compare rounded INT4 weights
+with quantization-aware fine-tuning on the same validation stories. The
+exporter checks the 2 MiB weight limit and compares a desktop integer
+decoder against the simulated INT4 model. The DS runtime is still pending.
+
 ### Hardware limits
 
 Target the original DS and DS Lite. Use standard DS mode on the DSi and DSi XL
@@ -93,9 +111,9 @@ and conversational quality remain open questions.
   to store one copy. With [grouped-query attention](https://arxiv.org/abs/2305.13245),
   several query heads share each key/value head, reducing cache storage.
 
-#### Worked example for the DS
+#### Decoder used for training
 
-An illustrative dense decoder uses 8 layers, width 192, feed-forward width
+The dense decoder uses 8 layers, width 192, feed-forward width
 768, 6 query heads, 2 key/value heads and 32 values per head. It has 2,048
 tokens in its vocabulary and 256 learned position embeddings.
 
@@ -103,11 +121,13 @@ tokens in its vocabulary and 256 learned position embeddings.
 |---|---|---:|
 | INT4 matrices and embeddings | 3,588,096 weights × ½ byte | 1,752 KiB |
 | Fixed-point scales | 56,064 groups × 2 bytes | 109.5 KiB |
-| Remaining weight budget | Biases, normalization, headers and padding | 186.5 KiB |
+| Layer normalization and file header | 17 × 192 gains × 2 bytes + 8 bytes | 6,536 bytes |
+| **Packed weight image** | **64 weights per scale** | **1,912,712 bytes** |
 | INT8 key/value cache | 2 × 8 layers × 256 tokens × 2 heads × 32 bytes | 256 KiB |
 
 The same cache with six key/value heads would need 768 KiB. Both estimates
-exclude cache scales. The proposed layout still needs an exported size check.
+exclude cache scales. Groups of 32 increase the weight image to 2,024,840 bytes.
+Tokenizer data and runtime buffers have separate budgets.
 
 #### Validation
 
@@ -144,9 +164,10 @@ at the same token budget.
 
 Follow the [open-source Bytes per Token benchmark](https://github.com/alikup-ai/bytes-per-token)
 (`bench_pc.py`). Skip the opening fragment of `TinyStoriesV2-GPT4-valid.txt`,
-join the first 5,000 complete stories with `<|endoftext|>`, and score
-non-overlapping 256-token windows. Divide total next-token loss in bits by
-the number of UTF-8 bytes scored. Lower is better.
+append `<|endoftext|>` to each of the first 5,000 complete stories, and score
+non-overlapping 256-token windows. As in the reference script, drop the last
+incomplete window and divide total next-token loss in bits by the UTF-8 byte
+count of all selected stories, excluding separators. Lower is better.
 
 Give both models the same fixed set of held-out story openings and use the
 same decoding settings. Review continuations for grammar, consistency of

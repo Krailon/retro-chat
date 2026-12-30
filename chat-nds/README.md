@@ -59,3 +59,94 @@ GDB may report a missing SDK startup assembly file before reaching application
 code. Run from the build's original working directory for relative source paths.
 See the [BlocksDS debugging guide](https://blocksds.skylyrac.net/docs/guides/debugging/)
 for more on selecting CPU symbols.
+
+## Training on the host
+
+Training is independent of the DS SDK. From `chat-nds`, use the following
+commands on x86-64 Linux with curl, unzip, sha256sum and Bash. The training
+setup installs uv locally and uses the locked Python 3.12–3.14 dependencies.
+Choose `cpu` or `cuda` (CUDA 12.8 wheels, requires a compatible NVIDIA driver).
+
+```bash
+cd training
+./setup.sh cpu
+source .venv/bin/activate
+python -m unittest -v
+```
+
+The tests use temporary synthetic stories. After CUDA setup, run
+`TEST_DEVICE=cuda python -m unittest -v` to exercise the GPU. Training and evaluation
+select CUDA when available. Use `--device cpu` or `--device cuda` to override.
+
+### Prepare and train
+
+The following commands start a real run. The first downloads both complete
+[TinyStories V2 files](https://huggingface.co/datasets/roneneldan/TinyStories/tree/main)
+(about 2.25 GB combined) and verifies their SHA-256 hashes. Only the first
+20 million training targets are prepared by default.
+
+```bash
+python prepare.py --download
+python train.py --out runs/base.pt
+python evaluate.py runs/base.pt
+python evaluate.py runs/base.pt --int4
+```
+
+To use local data, replace `--download` with `--local PATH`. The directory
+must contain UTF-8 `train.txt` and `valid.txt` with `<|endoftext|>` separators.
+Validation skips the opening fragment. The byte-level BPE tokenizer learns
+up to 2,048 tokens from the first 10,000 training stories. Preparation saves
+the tokenizer, little-endian uint16 streams, checksums and fixed prompts in
+`data/`. Use `--tokens` and `--valid-stories` to change the preparation limits.
+
+The decoder trains on shuffled batches of 32 windows of 256 tokens. It uses
+AdamW, a constant learning rate of 0.0003 and gradient clipping at 1.0.
+`--tokens` sets a cumulative target rounded down to full batches. Larger
+targets repeat the prepared data. To train on more distinct tokens, prepare
+a larger stream before starting, then set the initial training target explicitly.
+
+Checkpoints include the floating-point weights, AdamW state, step, seed,
+training settings and data hashes. Each save replaces the previous checkpoint
+atomically, every 250 steps and at completion. To continue an interrupted run
+use `python train.py --resume runs/base.pt`. Resume restores saved settings
+and reconstructs the minibatch order. Pass a larger `--tokens` target to
+extend a run beyond its original budget.
+
+### Quantization and export
+
+Compare the baseline and rounded weights before fine-tuning. This example
+starts a separate two-million-token run from the baseline with a fresh
+optimizer and a default QAT learning rate of 0.00003.
+
+```bash
+python train.py --init runs/base.pt --qat --tokens 2000000 --out runs/qat.pt
+python evaluate.py runs/qat.pt --int4
+python export.py runs/qat.pt --out runs/export
+```
+
+QAT simulates weight rounding and clipping with straight-through gradients.
+Evaluation without `--int4` always uses the floating-point weights. Add
+`--group 32` to compare against the default 64 weights per scale. Evaluation
+and export inherit the training group size unless overridden. Evaluation
+reports [bits per byte](../README.md#continuation-benchmark) and greedy
+continuations of three fixed story openings. Supply repeated `--prompt`
+arguments for custom openings.
+
+The exporter rejects images larger than 2 MiB and checks every unpacked
+weight against the simulated model. It writes four files under `runs/export/`.
+
+- `model.bin` starts with ASCII `CNDS`, uint16 version 1 and uint16 group size.
+  Integers are little-endian. Each row-major matrix stores two signed INT4
+  values per byte (first in the low nibble, range −7 to 7), followed by
+  unsigned 16-bit group scales divided by 65,536. Layer normalization gains
+  use signed 16-bit values divided by 4,096. The tied token table appears once.
+- `layout.json` lists the byte offsets, lengths and shapes for each tensor.
+- `tokenizer.json` is the host tokenizer for the matching checkpoint.
+- `reference.json` contains test token IDs and the desktop integer decoder's
+  expected final logits in units of 1/4096.
+
+The desktop reference uses INT8 projection inputs, INT32 group dot products,
+wider fixed-point reductions and lookup tables for GELU and softmax. Export
+prints the logit error relative to weight-only simulation. These checks cover
+the weight format and desktop arithmetic. The on-device tokenizer, runtime
+memory use and ARM9 performance still need validation.
