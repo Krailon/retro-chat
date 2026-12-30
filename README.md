@@ -111,8 +111,8 @@ exclude cache scales. The proposed layout still needs an exported size check.
 
 #### Validation
 
-Compare held-out bits per byte and responses to fixed dialogue prompts against
-the floating-point model. Test groups of 32 and 64 weights. Measure packed
+Compare INT4 and floating-point models on the same
+[continuation benchmark](#continuation-benchmark). Test groups of 32 and 64 weights. Measure packed
 size, peak RAM, time to first token and tokens per second at short and full
 context on a DS or DS Lite. Compare INT4 and INT8 dot products at the same
 matrix dimensions to measure the cost of unpacking on the ARM9.
@@ -124,4 +124,30 @@ TODO
 TODO
 
 # Training Data
-TBD
+
+## ChatNDS
+
+Use [TinyStories V2 (GPT-4)](https://huggingface.co/datasets/roneneldan/TinyStories/tree/main)
+for **English story continuation**. Its short stories and simple vocabulary
+give a small model a focused task. The [Bytes per Token project](https://huggingface.co/alikup-ai/bytes-per-token)
+trained a 3.4M-parameter INT4 model on 20 million tokens from this dataset,
+close to our proposed model size. Question answering is outside this first run.
+
+Train a 2,048-token byte-level BPE tokenizer on training text only. Start with
+20 million tokens from `TinyStoriesV2-GPT4-train.txt` in 256-token windows,
+separating stories with `<|endoftext|>`. Extend to 70 million tokens total
+if validation still improves. If continuations keep repeating stock phrases,
+test [SimpleStories](https://huggingface.co/datasets/SimpleStories/SimpleStories)
+at the same token budget.
+
+### Continuation benchmark
+
+Follow the [open-source Bytes per Token benchmark](https://github.com/alikup-ai/bytes-per-token)
+(`bench_pc.py`). Skip the opening fragment of `TinyStoriesV2-GPT4-valid.txt`,
+join the first 5,000 complete stories with `<|endoftext|>`, and score
+non-overlapping 256-token windows. Divide total next-token loss in bits by
+the number of UTF-8 bytes scored. Lower is better.
+
+Give both models the same fixed set of held-out story openings and use the
+same decoding settings. Review continuations for grammar, consistency of
+characters and events, and repeated phrases.
