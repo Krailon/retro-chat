@@ -80,6 +80,11 @@ select CUDA when available. Use `--device cpu` or `--device cuda` to override.
 
 ### Prepare and train
 
+To download only the training text, run `python prepare.py --download-only train`.
+This verifies the SHA-256 checksum and saves `data/raw/train.txt` without
+tokenizing it. Use `--download-only valid` for the validation split. The
+`--download` command below reuses files that pass the checksum check.
+
 The following commands start a real run. The first downloads both complete
 [TinyStories V2 files](https://huggingface.co/datasets/roneneldan/TinyStories/tree/main)
 (about 2.25 GB combined) and verifies their SHA-256 hashes. Only the first

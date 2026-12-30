@@ -25,11 +25,13 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def download(directory):
+def download(directory, splits=("train", "valid")):
     directory.mkdir(parents=True, exist_ok=True)
-    for split, expected in HASHES.items():
+    for split in splits:
+        expected = HASHES[split]
         path = directory / f"{split}.txt"
         if path.exists() and digest(path) == expected:
+            print(f"Verified existing {path}")
             continue
         url = (f"https://huggingface.co/datasets/roneneldan/TinyStories/resolve/"
                f"{REVISION}/TinyStoriesV2-GPT4-{split}.txt")
@@ -40,6 +42,7 @@ def download(directory):
         if digest(temp) != expected:
             raise ValueError(f"Checksum mismatch for {temp}")
         temp.replace(path)
+        print(f"Verified {path} ({path.stat().st_size:,} bytes)")
 
 
 def stories(path, skip_first=False):
@@ -126,12 +129,17 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--download", action="store_true", help="Fetch the complete TinyStories V2 text files")
+    src.add_argument("--download-only", nargs="+", choices=HASHES,
+                     help="Download and verify the selected splits without tokenizing")
     src.add_argument("--local", type=Path, help="Directory with train.txt and valid.txt")
     p.add_argument("--data", type=Path, default=Path("data"))
     p.add_argument("--tokens", type=int, default=20_000_000)
     p.add_argument("--valid-stories", type=int, default=5000)
     args = p.parse_args()
     raw = args.local or args.data / "raw"
+    if args.download_only:
+        download(raw, args.download_only)
+        raise SystemExit(0)
     if args.download:
         download(raw)
     prepare(raw, args.data, args.tokens, args.valid_stories)
