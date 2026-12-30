@@ -23,6 +23,80 @@ registers and memory, and checks that one instruction advances the program
 counter. This requires local TCP sockets and access to Linux `/proc`.
 The temporary ROM and emulator state are removed on exit.
 
+## Build and run ChatNDS
+
+The build reads the matching `model.bin`, `layout.json` and `tokenizer.json`
+from `training/runs/export/`. This directory is local and ignored by Git.
+If starting from a checkpoint, follow [quantization and export](#quantization-and-export)
+first. The current ROM uses the QAT checkpoint exported with `--group 32`.
+
+```bash
+source env.sh
+make -j4
+./run.sh chat-nds.nds
+```
+
+The resulting `chat-nds.nds` contains everything needed to generate text
+offline. Only the ROM needs to be copied to a DS homebrew launcher.
+
+| Control | Action |
+|---|---|
+| Touchscreen | Type or backspace in the opening, up to 255 printable ASCII characters |
+| A or Enter | Continue the opening, or retry it with a new draw |
+| X | Try “Once upon a time” |
+| B | Stop generation and keep the partial story on screen |
+| Select | Clear the opening and story, including during generation |
+
+The top screen shows prompt progress and then streams up to 64 new tokens.
+Generation stops at the end-of-story token or 256 total tokens. Typing again
+edits the original opening. The console maps common curly quotes to ASCII
+and shows unsupported bytes as `?`.
+
+The ARM9 reads signed INT4 weights directly from the embedded image.
+`assets.py` validates the tensor layout and builds compact BPE and math tables
+with standard Python. Each layer caches INT8 keys and values with per-head
+scales. The output projection runs only when a prediction is needed. The
+integer sampler uses top-k 20, temperature 0.8 and a seed of 42 at boot.
+Its random number generator differs from PyTorch's, so stories can differ.
+
+### Runtime checks
+
+Both checks use the [training environment](#training-on-the-host). Run from
+`chat-nds` after sourcing `env.sh`.
+
+```bash
+make test
+make test-nds
+arm-none-eabi-size build/chat-nds.elf
+```
+
+`make test` builds the portable C runtime on the host. It compares tokenization
+and all 2,048 fixed-point logits against the exported fixture and the Python
+reference, including a 256-token context. It also checks sampling and cache reuse.
+
+`make test-nds` runs the ROM in headless DeSmuME. GDB injects key events at
+the input handler, runs the example, prints timing and available heap space,
+then exercises cancellation and reset. It saves the first prediction to
+`build/arm9-logits.bin` for an exact comparison with Python. The test needs
+port 3333 and can take several minutes.
+
+With the 2,024,840-byte model and “Once upon a time” (four prompt tokens),
+the first ROM generated 64 tokens. All 2,048 first-step logits matched Python.
+
+| DeSmuME measurement | Result |
+|---|---:|
+| ROM size | 2,194,944 bytes |
+| ARM9 ELF text, data and BSS | 2,443,400 bytes |
+| INT8 key/value cache including scales | 288 KiB |
+| Heap space remaining after generation | 1,705,100 bytes |
+| Time to first token | 3.09 s |
+| Next 63 tokens | 55.16 s (1.14 tokens/s) |
+
+The cache is included in BSS and requires no allocation as the story grows.
+Heap space is measured with `getHeapLimit() - getHeapEnd()` after the run.
+Times use emulated DS timers and include screen updates. Physical hardware
+timing and stylus input still need testing.
+
 ## Building and debugging
 
 `source env.sh` sets the BlocksDS paths and adds the local tools to this shell.
@@ -35,9 +109,9 @@ The launchers load the environment automatically. Supply a ROM and the
 matching unstripped ELF from the same build.
 
 ```bash
-./run.sh game.nds
-./debug.sh game.nds build/arm9.elf
-./debug.sh --arm7 game.nds build/arm7.elf
+./run.sh chat-nds.nds
+./debug.sh chat-nds.nds build/chat-nds.elf
+./debug.sh --arm7 chat-nds.nds "$BLOCKSDS/sys/arm7/main_core/arm7_maxmod.elf"
 ```
 
 [DeSmuME](https://github.com/TASEmulators/desmume) opens a window when a
@@ -52,7 +126,7 @@ Exiting GDB stops the emulator. Additional GDB arguments are passed through,
 so batch commands work too.
 
 ```bash
-./debug.sh game.nds build/arm9.elf -batch -ex 'break main' -ex continue -ex 'info registers' -ex disconnect
+./debug.sh chat-nds.nds build/chat-nds.elf -batch -ex 'break main' -ex continue -ex 'info registers' -ex disconnect
 ```
 
 GDB may report a missing SDK startup assembly file before reaching application
@@ -177,5 +251,5 @@ weight against the simulated model. It writes four files under `runs/export/`.
 The desktop reference uses INT8 projection inputs, INT32 group dot products,
 wider fixed-point reductions and lookup tables for GELU and softmax. Export
 prints the logit error relative to weight-only simulation. These checks cover
-the weight format and desktop arithmetic. The on-device tokenizer, runtime
-memory use and ARM9 performance still need validation.
+the weight format and desktop arithmetic. The [runtime checks](#runtime-checks)
+also exercise the packed decoder in the ROM.

@@ -12,6 +12,12 @@ Standard transformer architecture without Mixture of Experts (MoE).
 Similar to GPT-2.
 
 ## ChatNDS
+
+The [first runnable ROM](chat-nds/README.md#build-and-run-chatnds) generates
+TinyStories continuations offline on the ARM9. Enter a prompt on the touchscreen
+or press X to start with “Once upon a time”. The model stays packed in memory
+and the top screen shows each new token as it arrives.
+
 - BlocksDS 2.1.0 SDK and libnds
 - ARM GCC/G++ 16.2.0
 - ROM packaging and asset conversion tools
@@ -34,7 +40,8 @@ cd chat-nds/training
 Train a floating-point baseline first, then compare rounded INT4 weights
 with quantization-aware fine-tuning on the same validation stories. The
 exporter checks the 2 MiB weight limit and compares a desktop integer
-decoder against the simulated INT4 model. The DS runtime is still pending.
+decoder against the simulated INT4 model. The ARM9 and host C decoder use
+the same integer operations and are checked against the Python reference.
 
 ### Hardware limits
 
@@ -74,8 +81,10 @@ on the [ARM9](https://www.copetti.org/writings/consoles/nintendo-ds/).
 | INT4 | 4,194,304 |
 | INT2 | 8,388,608 |
 
-The BlocksDS keyboard example left 3.91 MiB of heap capacity in DeSmuME.
-Peak memory use and generation speed still need testing on a physical DS.
+The first ROM uses the 32-weight group export and a 288 KiB cache including
+scales. It leaves about 1.63 MiB of heap capacity in DeSmuME. See the
+[runtime checks](chat-nds/README.md#runtime-checks) for measurements.
+Physical DS performance remains unverified.
 
 ### INT4 Transformer literature review
 
