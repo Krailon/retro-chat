@@ -3,8 +3,8 @@ Tiny quantized LLMs running on retro gaming hardware. A juxtaposition of old and
 
 # Roadmap & Progress
 - [x] ChatNDS
-- [] ChatGBA
-- [] ChatGBC
+- [ ] ChatGBA
+- [ ] ChatGBC
 - hopefully more
 
 # Architecture
