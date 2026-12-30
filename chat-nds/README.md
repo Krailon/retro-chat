@@ -132,10 +132,34 @@ python export.py runs/qat.pt --out runs/export
 QAT simulates weight rounding and clipping with straight-through gradients.
 Evaluation without `--int4` always uses the floating-point weights. Add
 `--group 32` to compare against the default 64 weights per scale. Evaluation
-and export inherit the training group size unless overridden. Evaluation
-reports [bits per byte](../README.md#continuation-benchmark) and greedy
-continuations of three fixed story openings. Supply repeated `--prompt`
-arguments for custom openings.
+and export inherit the training group size unless overridden.
+
+### Story sampling
+
+`evaluate.py` reports [bits per byte](../README.md#continuation-benchmark)
+and continues three fixed openings. Each step samples from the 20 highest
+logits at temperature 0.8. Lower temperatures favor the strongest candidates.
+Use `--greedy` for the original highest-score choice. Sampling only affects
+generated text. Validation always scores the full vocabulary.
+
+```bash
+python evaluate.py runs/qat.pt --int4 --temperature 0.8 --top-k 20 --seed 42
+python evaluate.py runs/qat.pt --int4 --greedy --prompt "Once upon a time"
+python compare_sampling.py runs/qat.pt
+```
+
+The default seed is 42. Change it for a different draw. To reproduce a run,
+keep the device, software, prompt order and batch size fixed. Repeat
+`--prompt` for multiple openings. Each completion stops at the end-of-story
+token, 64 generated tokens or the 256-token context limit.
+
+The comparison script uses the checkpoint's simulated INT4 weights and the
+first 16 tokens of each of 64 validation stories. It saves greedy outputs and
+samples for seeds 42, 43 and 44 to `runs/sampling.json`. Each run counts
+distinct words across the generated text and stories that repeat at least
+one four-word sequence. Both measures ignore case and exclude the prompts.
+
+### Export format
 
 The exporter rejects images larger than 2 MiB and checks every unpacked
 weight against the simulated model. It writes four files under `runs/export/`.

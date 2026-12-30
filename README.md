@@ -169,6 +169,20 @@ non-overlapping 256-token windows. As in the reference script, drop the last
 incomplete window and divide total next-token loss in bits by the UTF-8 byte
 count of all selected stories, excluding separators. Lower is better.
 
-Give both models the same fixed set of held-out story openings and use the
-same decoding settings. Review continuations for grammar, consistency of
-characters and events, and repeated phrases.
+### Story generation
+
+The [host evaluator](chat-nds/README.md#story-sampling) defaults to Top-K 20
+with temperature 0.8. We tested the fine-tuned INT4 model (32 weights per
+scale) on 64 held-out openings with up to 64 new tokens per story.
+
+| Decoding | Stories repeating a four-word phrase | Distinct words | Total words |
+|---|---:|---:|---:|
+| Greedy | 38/64 | 222 | 3,189 |
+| Top-K, seed 42 | 17/64 | 438 | 3,121 |
+| Top-K, seed 43 | 15/64 | 417 | 3,173 |
+| Top-K, seed 44 | 13/64 | 420 | 3,158 |
+
+The first opening ended with “there was a big”. Greedy decoding introduced
+a red ball, seed 43 a strong man, and seed 44 a soft dog named Spot.
+Sampling reduced repetition, but characters and events can still change
+abruptly. Validation stayed at 0.87042 bits per byte for this checkpoint.
