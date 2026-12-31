@@ -1,0 +1,11 @@
+/.tools/
+build/
+*.nds
+*.dsv
+*.ds[0-9]
+/training/.venv/
+/training/.uv/
+/training/data/
+/training/runs/
+__pycache__/
+*.pyc
